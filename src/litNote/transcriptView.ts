@@ -134,6 +134,7 @@ interface TranscriptRow {
 interface TranscriptExcerpt {
 	text: string;
 	startSec: number;
+	url: string;
 	timingUncertain: boolean;
 }
 
@@ -1142,6 +1143,7 @@ export class TranscriptView extends ItemView {
 					.onClick(() => void this.copyExcerpt({
 						text: selectedRow.text,
 						startSec: selectedRow.startSec,
+						url: selectedRow.url,
 						timingUncertain: !!selectedRow.timingUncertain,
 					}, true)));
 			}
@@ -1672,6 +1674,7 @@ export class TranscriptView extends ItemView {
 		this.iconButton(bar, "copy", `Copy selected ${this.getNavigationUnit()}`, () => void this.copyExcerpt({
 			text: row.text,
 			startSec: row.startSec,
+			url: row.url,
 			timingUncertain: !!row.timingUncertain,
 		}, false));
 		this.iconButton(bar, "copy", "Copy selected timestamp", () => void this.copyRowLink(index));
@@ -1821,7 +1824,7 @@ export class TranscriptView extends ItemView {
 				const prefix = textEl.ownerDocument.createRange();
 				prefix.selectNodeContents(textEl);
 				prefix.setEnd(part.startContainer, part.startOffset);
-				excerpt = { text, startSec: row.startSec, timingUncertain: !!row.timingUncertain || !!prefix.toString().trim() };
+				excerpt = { text, startSec: row.startSec, url: row.url, timingUncertain: !!row.timingUncertain || !!prefix.toString().trim() };
 			} else {
 				const separator = this.mode === "readable-paragraphs"
 					? previousParent !== el.parentElement ? "\n\n" : needsSpaceBetween(excerpt.text, text) ? " " : ""
@@ -1839,9 +1842,17 @@ export class TranscriptView extends ItemView {
 			new Notice("Could not access the transcript window for copying.");
 			return;
 		}
-		const text = withTimestamp
-			? `[${excerpt.timingUncertain ? "≈ " : ""}${formatClock(excerpt.startSec)}] ${excerpt.text}`
-			: excerpt.text;
+		let text = excerpt.text;
+		if (withTimestamp) {
+			const videoId = parseYouTubeUrl(excerpt.url)?.videoId;
+			if (!videoId) {
+				new Notice("Cannot copy timestamp: no YouTube link for this transcript.");
+				return;
+			}
+			const url = new URL(watchUrl(videoId, excerpt.startSec));
+			if (!url.searchParams.has("t")) url.searchParams.set("t", "0");
+			text = `${excerpt.timingUncertain ? "≈ " : ""}[${formatClock(excerpt.startSec)}](${url.href}) ${excerpt.text}`;
+		}
 		try {
 			const copied = await writeClipboardIn(win, text);
 			if (!copied) new Notice("Could not write to the clipboard.");

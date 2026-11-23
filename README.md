@@ -51,7 +51,7 @@ Watchword uses caption language metadata when available. Other or unknown langua
 
 The panel normally follows playback. Browsing or searching temporarily holds automatic scrolling without changing the follow preference. Press **Esc** on a row, play a selected row, or use **Follow video** / **Show playing passage** to return to the playing passage. Selecting a sentence does not seek or start playback.
 
-Select transcript text across one or more passages and press **Ctrl+C** (or **Cmd+C** on macOS) to copy it without timestamps, or choose **More → Copy selection with timestamp**. The timestamp is the start of the first selected passage; a partial passage or uncertain timing is marked **≈**. Clicking a sentence or caption also offers **Copy selected sentence/caption** and, under **More**, a timestamped version. These actions copy text without changing the note or playback.
+Select transcript text across one or more passages and press **Ctrl+C** (or **Cmd+C** on macOS) to copy it without timestamps, or choose **More → Copy selection with timestamp**. The timestamp is a Markdown link to the start of the first selected passage; a partial passage or uncertain timing is marked **≈**. Clicking a sentence or caption also offers **Copy selected sentence/caption** and, under **More**, a timestamped version. These actions copy text without changing the note or playback.
 
 ### Search and navigation
 

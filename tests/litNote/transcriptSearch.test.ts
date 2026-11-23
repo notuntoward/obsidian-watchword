@@ -10,6 +10,7 @@ import { createdNotices } from "../__mocks__/obsidian";
 import { readSettings } from "../../src/settings";
 import WatchwordPlugin from "../../src/main";
 import { WatchwordSettingTab } from "../../src/settingsTab";
+import { timestampForEvent } from "../../src/video/timestampLinks";
 
 const scopeHandlers = vi.hoisted(() => new Map<string, (event: KeyboardEvent) => unknown>());
 const menuChoices = vi.hoisted(() => [] as { title: string; checked: boolean; run?: () => void }[]);
@@ -188,7 +189,7 @@ describe("transcript reading formats and saved timing", () => {
 		await vi.waitFor(() => expect(clipboard).toHaveBeenLastCalledWith(win, "Second sentence."));
 		view.contentEl.querySelector<HTMLElement>('[aria-label="More transcript options"]')!.click();
 		menuChoices.find((item) => item.title === "Copy selected sentence with timestamp")!.run!();
-		await vi.waitFor(() => expect(clipboard).toHaveBeenLastCalledWith(win, "[≈ 0:12] Second sentence."));
+		await vi.waitFor(() => expect(clipboard).toHaveBeenLastCalledWith(win, "≈ [0:12](https://www.youtube.com/watch?v=abcdefghijk&t=12) Second sentence."));
 		clipboard.mockResolvedValueOnce(false);
 		view.contentEl.querySelector<HTMLElement>('[aria-label="Copy selected sentence"]')!.click();
 		await vi.waitFor(() => expect(createdNotices.at(-1)?.message).toBe("Could not write to the clipboard."));
@@ -229,7 +230,7 @@ describe("transcript reading formats and saved timing", () => {
 		else selected = false;
 		more.click();
 		menuChoices.find((item) => item.title === "Copy selection with timestamp")!.run!();
-		await vi.waitFor(() => expect(clipboard).toHaveBeenCalledWith(win, "[≈ 0:12] sentence. Second"));
+		await vi.waitFor(() => expect(clipboard).toHaveBeenCalledWith(win, "≈ [0:12](https://www.youtube.com/watch?v=abcdefghijk&t=12) sentence. Second"));
 		menuChoices.length = 0;
 		range.setStart(text[0].firstChild!, 0);
 		range.setEnd(text[0].firstChild!, 5);
@@ -238,7 +239,38 @@ describe("transcript reading formats and saved timing", () => {
 		more.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
 		more.click();
 		menuChoices.find((item) => item.title === "Copy selection with timestamp")!.run!();
-		await vi.waitFor(() => expect(clipboard).toHaveBeenLastCalledWith(win, "[0:12] First"));
+		await vi.waitFor(() => expect(clipboard).toHaveBeenLastCalledWith(win, "[0:12](https://www.youtube.com/watch?v=abcdefghijk&t=12) First"));
+		clipboard.mockRestore();
+	});
+
+	it("copies a playable zero-time link and reports an unavailable source", async () => {
+		const clipboard = vi.spyOn(windowsApi, "writeClipboardIn").mockResolvedValue(true);
+		const view = await panel(document, {}, undefined, "abcdefghijk",
+			"# Transcript\n[0:00](https://youtu.be/abcdefghijk?t=0) Opening sentence.\n");
+		rows(view)[0].click();
+		view.contentEl.querySelector<HTMLElement>('[aria-label="More transcript options"]')!.click();
+		menuChoices.find((item) => item.title === "Copy selected sentence with timestamp")!.run!();
+		await vi.waitFor(() => expect(clipboard).toHaveBeenLastCalledWith(window,
+			"[0:00](https://www.youtube.com/watch?v=abcdefghijk&t=0) Opening sentence."));
+		const anchor = document.createElement("a");
+		const copiedUrl = clipboard.mock.lastCall?.[1].match(/\]\(([^)]+)\)/)?.[1];
+		expect(copiedUrl).toBeDefined();
+		anchor.href = copiedUrl!;
+		let request: ReturnType<typeof timestampForEvent> = null;
+		anchor.addEventListener("click", (event) => {
+			request = timestampForEvent(event, "viewer");
+			event.preventDefault();
+		});
+		anchor.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+		expect(request).toMatchObject({ videoId: "abcdefghijk", seconds: 0 });
+
+		clipboard.mockClear();
+		menuChoices.length = 0;
+		view["rendered"][0].row.url = "https://example.com/";
+		view.contentEl.querySelector<HTMLElement>('[aria-label="More transcript options"]')!.click();
+		menuChoices.find((item) => item.title === "Copy selected sentence with timestamp")!.run!();
+		expect(clipboard).not.toHaveBeenCalled();
+		expect(createdNotices.at(-1)?.message).toBe("Cannot copy timestamp: no YouTube link for this transcript.");
 		clipboard.mockRestore();
 	});
 

@@ -69,7 +69,22 @@ test("rendered reading and video toolbars keep usable task groups at narrow widt
 				return handler?.callback(event);
 			}
 		}
-		const obsidian = { ItemView, DropdownComponent, SearchComponent, Platform:{isDesktopApp:true}, Notice:class {}, Scope,
+		class Menu {
+			items = [];
+			addItem(fn) {
+				const item = { setTitle(title) { this.title=title; return this; }, setChecked() { return this; },
+					onClick(callback) { this.callback=callback; return this; } };
+				fn(item); this.items.push(item); return this;
+			}
+			showAtPosition() {
+				const menu = document.body.createDiv();
+				for (const item of this.items) {
+					const button = menu.createEl("button",{text:item.title});
+					button.addEventListener("click",()=>{ item.callback(); menu.remove(); });
+				}
+			}
+		}
+		const obsidian = { ItemView, DropdownComponent, SearchComponent, Menu, Platform:{isDesktopApp:true}, Notice:class {}, Scope,
 			getFrontMatterInfo:()=>({contentStart:0}),
 			setIcon(el,name) { el.dataset.icon=name; el.querySelectorAll("svg").forEach(svg=>svg.remove()); const svg=el.ownerDocument.createElementNS("http://www.w3.org/2000/svg","svg"); el.appendChild(svg); } };
 		globalThis.require = name => name === "obsidian" ? new Proxy(obsidian,{get:(o,k)=>o[k] || class {}})
@@ -133,6 +148,19 @@ test("rendered reading and video toolbars keep usable task groups at narrow widt
 	await page.locator("#copy-test-target").focus();
 	await page.keyboard.press("Control+V");
 	await expect(page.locator("#copy-test-target")).toHaveValue(selected);
+	await page.mouse.move(firstBox.x + 5, firstBox.y + firstBox.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(lastBox.x + Math.min(lastBox.width - 5, 200), lastBox.y + lastBox.height / 2, { steps: 10 });
+	await page.mouse.up();
+	await page.getByRole("button", { name: "More transcript options" }).click();
+	await page.getByRole("button", { name: "Copy selection with timestamp" }).click();
+	await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(
+		/^(?:≈ )?\[0:00\]\(https:\/\/www\.youtube\.com\/watch\?v=abcdefghijk&t=0\) /);
+	const timestamped = await page.evaluate(() => navigator.clipboard.readText());
+	await page.locator("#copy-test-target").fill("");
+	await page.locator("#copy-test-target").focus();
+	await page.keyboard.press("Control+V");
+	await expect(page.locator("#copy-test-target")).toHaveValue(timestamped);
 	await page.locator("#copy-test-target").evaluate((el) => el.remove());
 	await expect(page.locator("#video .perplexity-saver-video-insert-timestamp")).toHaveText("Insert 2:12:34");
 	await page.evaluate(() => {
