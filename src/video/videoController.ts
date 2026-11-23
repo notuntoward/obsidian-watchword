@@ -141,6 +141,8 @@ export class VideoController {
 						keyboard: this.settings.transcriptSearchBehavior,
 						matching: this.settings.transcriptSearchMatching,
 						highlights: this.settings.transcriptSearchHighlights,
+						forwardShortcut: this.settings.transcriptSearchForwardShortcut,
+						backwardShortcut: this.settings.transcriptSearchBackwardShortcut,
 					}),
 					playAt: (filePath, url, seconds, play) => void this.playTranscriptAt(filePath, url, seconds, play),
 					hasPlayerFor: (filePath) => {

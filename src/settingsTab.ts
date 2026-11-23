@@ -1,4 +1,4 @@
-import { App, PluginSettingTab, type SettingDefinitionItem } from "obsidian";
+import { App, Notice, PluginSettingTab, Scope, type SettingDefinitionItem, type SettingDefinitionRender } from "obsidian";
 import { createLineFlashSettingsGroup } from "commons/flash";
 import { DEFAULT_TRANSCRIPT_HEADING } from "commons/youtube";
 import type WatchwordPlugin from "./main";
@@ -9,6 +9,7 @@ import {
 } from "./litNote/transcriptView";
 import { insertionThemeFlashAppearance } from "./video/noteInsertion";
 import { VIDEO_WORKSPACE_LABELS } from "./video/workspaceLayout";
+import { parseTranscriptShortcut } from "./litNote/transcriptShortcuts";
 
 export class WatchwordSettingTab extends PluginSettingTab {
 	plugin: WatchwordPlugin;
@@ -24,7 +25,9 @@ export class WatchwordSettingTab extends PluginSettingTab {
 		if (
 			key === "transcriptSearchBehavior" ||
 			key === "transcriptSearchMatching" ||
-			key === "transcriptSearchHighlights"
+			key === "transcriptSearchHighlights" ||
+			key === "transcriptSearchForwardShortcut" ||
+			key === "transcriptSearchBackwardShortcut"
 		) {
 			for (const leaf of this.app.workspace.getLeavesOfType(TRANSCRIPT_VIEW_TYPE)) {
 				if (leaf.view instanceof TranscriptView) leaf.view.refreshSearchSettings();
@@ -33,6 +36,101 @@ export class WatchwordSettingTab extends PluginSettingTab {
 		await this.plugin.saveSettings();
 		if (key === "insertFlashMode") this.update();
 		else this.refreshDomState();
+	}
+
+	private shortcutSetting(direction: "forward" | "backward"): SettingDefinitionRender {
+		const key = direction === "forward" ? "transcriptSearchForwardShortcut" : "transcriptSearchBackwardShortcut";
+		const other = direction === "forward" ? "transcriptSearchBackwardShortcut" : "transcriptSearchForwardShortcut";
+		return {
+			name: `Transcript search ${direction === "forward" ? "forward" : "reverse"} shortcut`,
+			desc: "Click the field and press a shortcut. It works only in the transcript pane and can reuse a note shortcut.",
+			render: (setting) => {
+				let cleanup = (): void => {};
+				setting.addText((text) => {
+					const input = text.inputEl;
+					input.readOnly = true;
+					input.setAttribute("aria-label", `Record transcript search ${direction} shortcut`);
+					text.setValue(this.plugin.settings[key]).setPlaceholder("Unassigned");
+					const scope = new Scope();
+					const win = input.ownerDocument.defaultView;
+					let active = false;
+					let saving = false;
+					const stop = (): void => {
+						if (!active) return;
+						active = false;
+						this.app.keymap.popScope(scope);
+					};
+					const start = (): void => {
+						if (active) return;
+						active = true;
+						this.app.keymap.pushScope(scope);
+					};
+					const save = async (value: string): Promise<void> => {
+						if (saving) return;
+						saving = true;
+						const previous = this.plugin.settings[key];
+						try {
+							await this.setControlValue(key, value);
+							text.setValue(value);
+						} catch (error: unknown) {
+							this.plugin.settings[key] = previous;
+							for (const leaf of this.app.workspace.getLeavesOfType(TRANSCRIPT_VIEW_TYPE)) {
+								if (leaf.view instanceof TranscriptView) leaf.view.refreshSearchSettings();
+							}
+							console.error("Watchword: could not save transcript shortcut", error);
+							new Notice("Could not save transcript shortcut.");
+						} finally {
+							saving = false;
+						}
+					};
+					scope.register(null, null, (event) => {
+						if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) return true;
+						if (event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+							input.blur();
+							return false;
+						}
+						if (saving || event.isComposing || ["Control", "Meta", "Alt", "Shift"].includes(event.key)) return false;
+						const modifiers = [
+							event.ctrlKey && "Ctrl",
+							event.metaKey && "Meta",
+							event.altKey && "Alt",
+							event.shiftKey && "Shift",
+						].filter((modifier): modifier is string => !!modifier);
+						const value = [...modifiers, event.key.toUpperCase()].join("+");
+						try {
+							if (!parseTranscriptShortcut(value)) throw new Error("Press a shortcut to record it.");
+							if (value === this.plugin.settings[other]) throw new Error("Forward and reverse shortcuts must be different.");
+							void save(value);
+						} catch (error: unknown) {
+							new Notice(error instanceof Error ? error.message : String(error));
+						}
+						return false;
+					});
+					input.addEventListener("focus", start);
+					input.addEventListener("blur", stop);
+					const restore = (): void => {
+						if (input.ownerDocument.activeElement === input) start();
+					};
+					win?.addEventListener("blur", stop);
+					win?.addEventListener("focus", restore);
+					win?.addEventListener("pagehide", stop);
+					win?.addEventListener("unload", stop);
+					setting.addExtraButton((button) => button.setIcon("x").setTooltip("Clear shortcut").onClick(() => {
+						void save("");
+					}));
+					cleanup = (): void => {
+						stop();
+						input.removeEventListener("focus", start);
+						input.removeEventListener("blur", stop);
+						win?.removeEventListener("blur", stop);
+						win?.removeEventListener("focus", restore);
+						win?.removeEventListener("pagehide", stop);
+						win?.removeEventListener("unload", stop);
+					};
+				});
+				return () => cleanup();
+			},
+		};
 	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
@@ -103,13 +201,15 @@ export class WatchwordSettingTab extends PluginSettingTab {
 				items: [
 					{
 						name: "Search keyboard behavior",
-						desc: "Emacs: Perplexity Saver's Transcript search: Forward Emacs / Reverse Emacs commands navigate using their assigned hotkeys; Enter accepts and Escape cancels. Assign shortcuts in Settings → Hotkeys. No other plugin is required. Obsidian: Enter next; Shift+Enter previous; Escape accepts. Tab accepts without playing; Ctrl/Cmd+G cancels; Ctrl/Cmd+Enter plays.",
+						desc: "Emacs: Enter accepts and Escape cancels. Assign transcript-only shortcuts below, or use directional search commands in Settings → Hotkeys. Obsidian: Enter next; Shift+Enter previous; Escape accepts. Tab accepts without playing; Ctrl/Cmd+G cancels; Ctrl/Cmd+Enter plays.",
 						control: {
 							type: "dropdown",
 							key: "transcriptSearchBehavior",
 							options: { emacs: "Emacs-style", obsidian: "Obsidian-style (default)" },
 						},
 					},
+					this.shortcutSetting("forward"),
+					this.shortcutSetting("backward"),
 					{
 						name: "Transcript matching",
 						desc: "All words matches each word in any order. Literal phrase requires the exact phrase. Both ignore case.",

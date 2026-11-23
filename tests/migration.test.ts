@@ -57,6 +57,7 @@ describe("independent Watchword settings and explicit Saver migration", () => {
 			videoWorkspaces: { "note.md": { videoId: "abcdefghijk", layout: "both" } },
 			zoteroPort: 23119,
 		});
+		instance.settings.transcriptSearchForwardShortcut = "Ctrl+S";
 		await instance.importSaverSettings();
 		expect(adapter.read).toHaveBeenCalledExactlyOnceWith(
 			"custom-config/plugins/perplexity-saver/data.json"
@@ -67,6 +68,7 @@ describe("independent Watchword settings and explicit Saver migration", () => {
 			videoPlayback: { "note.md": { seconds: 42 } },
 			videoWorkspaces: { "note.md": { layout: "both" } },
 			saverSettingsImported: true,
+			transcriptSearchForwardShortcut: "Ctrl+S",
 		});
 		expect(instance.settings).not.toHaveProperty("zoteroPort");
 		expect(instance.saveData).toHaveBeenCalledOnce();

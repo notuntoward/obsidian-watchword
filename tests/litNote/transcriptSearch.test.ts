@@ -6,6 +6,9 @@ import { dispatchSearchNavigation } from "commons/search";
 import { hiddenTranscriptNavigationRows, transcriptSearchCommands, TranscriptView, type TranscriptSearchSettings, type TranscriptViewHost } from "../../src/litNote/transcriptView";
 import { prepareTranscript, parseStoredTranscript, writeInlineTimings, type WordTimings } from "commons/youtube";
 import { createdNotices } from "../__mocks__/obsidian";
+import { readSettings } from "../../src/settings";
+import WatchwordPlugin from "../../src/main";
+import { WatchwordSettingTab } from "../../src/settingsTab";
 
 const scopeHandlers = vi.hoisted(() => new Map<string, (event: KeyboardEvent) => unknown>());
 const menuChoices = vi.hoisted(() => [] as { title: string; checked: boolean; run?: () => void }[]);
@@ -35,8 +38,12 @@ vi.mock("obsidian", async (importOriginal) => {
 			showAtPosition(): void {}
 		},
 		Scope: class {
-			register(_modifiers: string[], key: string, callback: (event: KeyboardEvent) => unknown): void {
+			register(_modifiers: string[], key: string, callback: (event: KeyboardEvent) => unknown): (event: KeyboardEvent) => unknown {
 				scopeHandlers.set(key, callback);
+				return callback;
+			}
+			unregister(callback: (event: KeyboardEvent) => unknown): void {
+				for (const [key, handler] of scopeHandlers) if (handler === callback) scopeHandlers.delete(key);
 			}
 		},
 		SearchComponent: class {
@@ -1008,6 +1015,45 @@ describe("accepting transcript search", () => {
 		expect(play).not.toHaveBeenCalled();
 		key(input, "Tab");
 		expect(commands[0].checkCallback!(true)).toBe(true);
+	});
+
+	it.each([false, true])("handles configured local search shortcuts in the transcript scope (popout=%s)", async (popout) => {
+		settings.keyboard = "emacs";
+		Object.assign(settings, { forwardShortcut: "Ctrl+S", backwardShortcut: "Ctrl+R" });
+		const doc = popout ? document.implementation.createHTMLDocument() : document;
+		let active: Element | null = null;
+		if (popout) Object.defineProperty(doc, "activeElement", { get: () => active });
+		const view = await panel(doc);
+		const input = view.contentEl.querySelector("input")!;
+		if (popout) input.focus = () => { active = input; };
+		search(view);
+		expect(scopeHandlers.has("S")).toBe(true);
+		expect(scopeHandlers.get("S")!(new KeyboardEvent("keydown", { key: "s", ctrlKey: true }))).toBe(false);
+		expect(view.contentEl.querySelector(".perplexity-saver-transcript-matches")?.textContent).toBe("2/2");
+		expect(scopeHandlers.get("R")!(new KeyboardEvent("keydown", { key: "r", ctrlKey: true }))).toBe(false);
+		expect(view.contentEl.querySelector(".perplexity-saver-transcript-matches")?.textContent).toBe("1/2");
+		expect(view.contentEl.querySelector(".is-search")?.textContent).toContain("Ctrl+S next match");
+		expect(readSettings({ transcriptSearchForwardShortcut: "Ctrl+S" }).transcriptSearchForwardShortcut).toBe("Ctrl+S");
+		expect(() => readSettings({ transcriptSearchForwardShortcut: "Ctrl+F" })).toThrow("reserved");
+		expect(() => readSettings({ transcriptSearchForwardShortcut: "S" })).toThrow();
+		expect(() => readSettings({ transcriptSearchForwardShortcut: "Ctrl+S", transcriptSearchBackwardShortcut: "Ctrl+S" })).toThrow("different");
+		const plugin = new WatchwordPlugin(view.app, { id: "watchword", name: "Watchword", version: "1", minAppVersion: "1.14.0", author: "", description: "" });
+		plugin.settings = readSettings({});
+		vi.spyOn(plugin, "saveSettings").mockResolvedValue();
+		Object.assign(view.app.workspace, { getLeavesOfType: () => [] });
+		const tab = new WatchwordSettingTab(view.app, plugin);
+		vi.spyOn(tab, "refreshDomState").mockImplementation(() => {});
+		await tab.setControlValue("transcriptSearchForwardShortcut", "Ctrl+S");
+		expect(plugin.settings.transcriptSearchForwardShortcut).toBe("Ctrl+S");
+		expect(plugin.saveSettings).toHaveBeenCalledOnce();
+		Object.assign(settings, { forwardShortcut: "Alt+X", backwardShortcut: "" });
+		view.refreshSearchSettings();
+		expect(scopeHandlers.has("S")).toBe(false);
+		expect(scopeHandlers.has("R")).toBe(false);
+		expect(scopeHandlers.has("X")).toBe(true);
+		Object.assign(settings, { forwardShortcut: "" });
+		view.refreshSearchSettings();
+		expect(scopeHandlers.has("X")).toBe(false);
 	});
 
 	it.each([false, true])("starts transcript search from a row before advancing, with either command owner (popout=%s)", async (popout) => {

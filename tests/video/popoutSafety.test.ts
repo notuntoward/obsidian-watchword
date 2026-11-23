@@ -7,6 +7,8 @@ const files = [
 	...readdirSync(path.resolve(__dirname, "../../src/video")).map((f) => `src/video/${f}`),
 	"src/main.ts",
 	"src/litNote/transcriptView.ts",
+	"src/litNote/transcriptShortcuts.ts",
+	"src/settingsTab.ts",
 	"src/litNote/transcriptFolding.ts",
 	"src/litNote/transcriptHeadingRecovery.ts",
 	"src/litNote/transcriptProtection.ts",

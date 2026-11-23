@@ -1,5 +1,5 @@
 import { DropdownComponent, ItemView, Menu, Notice, Scope, SearchComponent, TFile, setIcon } from "obsidian";
-import type { App, Command, ViewStateResult, WorkspaceLeaf } from "obsidian";
+import type { App, Command, KeymapEventHandler, ViewStateResult, WorkspaceLeaf } from "obsidian";
 import { getCommandHotkeyLabel, renderHighlightedText, renderKeyHints, type KeyHint } from "commons/modal";
 import { writeClipboardIn } from "commons/windows";
 import {
@@ -51,6 +51,7 @@ import { notifyNoTranscript } from "./transcriptHeadingRecovery";
 import { needsCaptionTimingRepair } from "./captionTiming";
 import type { TimestampInsertionTime } from "../video/videoView";
 import type { BackgroundPlayback } from "../video/backgroundPlayback";
+import { parseTranscriptShortcut } from "./transcriptShortcuts";
 
 export const TRANSCRIPT_VIEW_TYPE = "perplexity-saver-transcript";
 
@@ -106,6 +107,8 @@ export interface TranscriptSearchSettings {
 	keyboard: SearchExitBehavior;
 	matching: "all-words" | "phrase";
 	highlights: AllMatchesDisplayMode;
+	forwardShortcut?: string;
+	backwardShortcut?: string;
 }
 
 interface TranscriptViewState {
@@ -267,9 +270,10 @@ export function stepRow(visible: number[], current: number, delta: 1 | -1, onScr
 	return visible[Math.min(visible.length - 1, Math.max(0, pos + delta))];
 }
 
-function searchHints(behavior: SearchExitBehavior, app: App): KeyHint[][] {
+function searchHints(settings: TranscriptSearchSettings, app: App): KeyHint[][] {
 	const navigation = (["forward", "backward"] as const).map((direction): KeyHint => {
-		const key = getCommandHotkeyLabel(app, `watchword:transcript-search-${direction}`)
+		const key = (direction === "forward" ? settings.forwardShortcut : settings.backwardShortcut)
+			|| getCommandHotkeyLabel(app, `watchword:transcript-search-${direction}`)
 			|| getCommandHotkeyLabel(app, `incremental-search:${direction}`);
 		return {
 			key: key || "Unassigned",
@@ -278,7 +282,7 @@ function searchHints(behavior: SearchExitBehavior, app: App): KeyHint[][] {
 		};
 	});
 	return [
-		behavior === "emacs"
+		settings.keyboard === "emacs"
 			? [...navigation, { key: "Enter", action: "accept match" }, { key: "Esc", action: "cancel" }]
 			: [{ key: "Enter", action: "next match" }, { key: "Shift+Enter", action: "previous" }, { key: "Esc", action: "accept match" }],
 		[
@@ -379,6 +383,7 @@ export class TranscriptView extends ItemView {
 	private filter = false;
 	/** The keydown already handled by the search box or list, so the view scope does not handle it twice. */
 	private handledKey: KeyboardEvent | null = null;
+	private searchShortcutHandlers: KeymapEventHandler[] = [];
 	/** The row in the Tab order (roving tabindex); arrow keys move it. */
 	private focusRow = -1;
 	private playbackSec: number | null = null;
@@ -422,6 +427,25 @@ export class TranscriptView extends ItemView {
 		});
 		this.scope.register(["Ctrl"], "N", (evt) => this.moveFocusedRow(1, evt));
 		this.scope.register(["Ctrl"], "P", (evt) => this.moveFocusedRow(-1, evt));
+		this.refreshSearchShortcuts();
+	}
+
+	private refreshSearchShortcuts(): void {
+		const scope = this.scope;
+		if (!scope) throw new Error("Transcript keyboard scope is unavailable.");
+		for (const handler of this.searchShortcutHandlers) scope.unregister(handler);
+		this.searchShortcutHandlers = [];
+		const settings = this.host.getSearchSettings();
+		for (const [shortcut, direction] of [
+			[settings.forwardShortcut, "forward"],
+			[settings.backwardShortcut, "backward"],
+		] as const) {
+			const hotkey = parseTranscriptShortcut(shortcut ?? "");
+			if (!hotkey) continue;
+			this.searchShortcutHandlers.push(scope.register(hotkey.modifiers, hotkey.key, () =>
+				!dispatchSearchNavigation(this.contentEl, direction, false)
+			));
+		}
 	}
 
 	getViewType(): string {
@@ -857,6 +881,7 @@ export class TranscriptView extends ItemView {
 
 	/** Apply changed preferences without reloading the note or discarding the query. */
 	refreshSearchSettings(): void {
+		this.refreshSearchShortcuts();
 		this.render();
 	}
 
@@ -1282,14 +1307,14 @@ export class TranscriptView extends ItemView {
 	}
 
 	private updateSearchHints(): void {
-		const behavior = this.host.getSearchSettings().keyboard;
-		const hints = searchHints(behavior, this.app);
+		const settings = this.host.getSearchSettings();
+		const hints = searchHints(settings, this.app);
 		if (this.searchHintsEl) {
 			renderKeyHints(this.searchHintsEl, hints, "perplexity-saver");
 		}
 
-		const next = behavior === "obsidian" ? "Enter" : hints[0][0].key;
-		const previous = behavior === "obsidian" ? "Shift+Enter" : hints[0][1].key;
+		const next = settings.keyboard === "obsidian" ? "Enter" : hints[0][0].key;
+		const previous = settings.keyboard === "obsidian" ? "Shift+Enter" : hints[0][1].key;
 		this.nextMatchBtn?.setAttribute("aria-label", `Next match (${next})`);
 		this.previousMatchBtn?.setAttribute("aria-label", `Previous match (${previous})`);
 	}

@@ -35,13 +35,6 @@ export default class WatchwordPlugin extends Plugin {
 				this.video.forgetNote(file.path);
 			})
 		);
-		this.addCommand({
-			id: "import-saver-video-settings",
-			name: "Import video settings from Perplexity Saver",
-			callback: () => {
-				void this.importSaverSettings();
-			},
-		});
 		this.addSettingTab(new WatchwordSettingTab(this.app, this));
 	}
 
@@ -79,6 +72,8 @@ export default class WatchwordPlugin extends Plugin {
 			}
 			const saved: unknown = JSON.parse(await this.app.vault.adapter.read(file));
 			const next = readSettings(saved);
+			next.transcriptSearchForwardShortcut = this.settings.transcriptSearchForwardShortcut;
+			next.transcriptSearchBackwardShortcut = this.settings.transcriptSearchBackwardShortcut;
 			const choice = await askNoteDecision(
 				this.app,
 				"Import video preferences?",

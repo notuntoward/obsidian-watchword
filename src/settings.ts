@@ -10,6 +10,7 @@ import {
 	type VideoPlaybackPosition,
 } from "./video/workspaceLayout";
 import type { TranscriptPanelLocation, TranscriptSearchSettings } from "./litNote/transcriptView";
+import { parseTranscriptShortcut } from "./litNote/transcriptShortcuts";
 
 export interface WatchwordSettings {
 	saverSettingsImported: boolean;
@@ -38,6 +39,8 @@ export interface WatchwordSettings {
 	transcriptSearchBehavior: TranscriptSearchSettings["keyboard"];
 	transcriptSearchMatching: TranscriptSearchSettings["matching"];
 	transcriptSearchHighlights: TranscriptSearchSettings["highlights"];
+	transcriptSearchForwardShortcut: string;
+	transcriptSearchBackwardShortcut: string;
 }
 
 export const DEFAULT_SETTINGS: WatchwordSettings = {
@@ -67,6 +70,8 @@ export const DEFAULT_SETTINGS: WatchwordSettings = {
 	transcriptSearchBehavior: "obsidian",
 	transcriptSearchMatching: "all-words",
 	transcriptSearchHighlights: "always",
+	transcriptSearchForwardShortcut: "",
+	transcriptSearchBackwardShortcut: "",
 };
 
 const choices: Record<string, readonly string[]> = {
@@ -134,8 +139,14 @@ export function readSettings(value: unknown): WatchwordSettings {
 			) {
 				throw new Error(`Invalid saved setting: ${key}.`);
 			}
+			if (key === "transcriptSearchForwardShortcut" || key === "transcriptSearchBackwardShortcut") {
+				if (typeof saved !== "string") throw new Error(`Invalid saved setting: ${key}.`);
+				parseTranscriptShortcut(saved);
+			}
 			Object.assign(settings, { [key]: saved });
 		}
 	}
+	if (settings.transcriptSearchForwardShortcut && settings.transcriptSearchForwardShortcut === settings.transcriptSearchBackwardShortcut)
+		throw new Error("Transcript search shortcuts must be different.");
 	return settings;
 }
