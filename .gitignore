@@ -21,3 +21,7 @@ Thumbs.db
 
 # Obsidian (generated at runtime)
 data.json
+
+# Playwright output
+test-results/
+playwright-report/

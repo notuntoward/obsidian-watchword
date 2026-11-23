@@ -21,7 +21,7 @@
 $ErrorActionPreference = "Stop"
 
 $OWNER  = "notuntoward"
-$REPO   = "obsidian-plugin-template"
+$REPO   = "obsidian-watchword"
 $BRANCH = "main"
 
 # GitHub REST API endpoint for branch protection (legacy)

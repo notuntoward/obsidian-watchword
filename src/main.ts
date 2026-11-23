@@ -1,64 +1,107 @@
-import { App, Plugin, PluginSettingTab, SettingDefinitionItem } from "obsidian";
+import { Notice, Plugin, normalizePath } from "obsidian";
+import { VideoController } from "./video/videoController";
+import { DEFAULT_SETTINGS, readSettings, type WatchwordSettings } from "./settings";
+import { WatchwordSettingTab } from "./settingsTab";
+import { TRANSCRIPT_VIEW_TYPE, TranscriptView } from "./litNote/transcriptView";
+import { askNoteDecision } from "./litNote/decisionModal";
 
-export interface PluginTemplateSettings {
-	mySetting: string;
-}
+export type { WatchwordSettings };
 
-export const DEFAULT_SETTINGS: PluginTemplateSettings = {
-	mySetting: "default",
-};
+const FRAME_PENDING_CLASS = "perplexity-saver-frame-pending";
 
-export default class ObsidianPluginTemplate extends Plugin {
-	settings: PluginTemplateSettings = DEFAULT_SETTINGS;
+export default class WatchwordPlugin extends Plugin {
+	settings: WatchwordSettings = { ...DEFAULT_SETTINGS, videoPlayback: {}, videoWorkspaces: {} };
+	readonly video = new VideoController(this);
+	private framePendingBody: HTMLElement | null = null;
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
-		this.addSettingTab(new TemplateSettingTab(this.app, this));
+		const body = this.app.workspace.containerEl.ownerDocument.body;
+		body.addClass(FRAME_PENDING_CLASS);
+		this.framePendingBody = body;
+		this.app.workspace.onLayoutReady(() => {
+			body.removeClass(FRAME_PENDING_CLASS);
+			this.framePendingBody = null;
+		});
+		this.video.registerEditorFeatures();
+		this.video.registerViews();
+		this.registerEvent(
+			this.app.vault.on("rename", (file, oldPath) => {
+				this.video.renameNote(oldPath, file.path);
+			})
+		);
+		this.registerEvent(
+			this.app.vault.on("delete", (file) => {
+				this.video.forgetNote(file.path);
+			})
+		);
+		this.addCommand({
+			id: "import-saver-video-settings",
+			name: "Import video settings from Perplexity Saver",
+			callback: () => {
+				void this.importSaverSettings();
+			},
+		});
+		this.addSettingTab(new WatchwordSettingTab(this.app, this));
 	}
 
 	onunload(): void {
-		// Clean up any resources (intervals, event listeners, DOM) here.
+		this.framePendingBody?.removeClass(FRAME_PENDING_CLASS);
+		this.video.dispose();
 	}
 
 	async loadSettings(): Promise<void> {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+		this.settings = readSettings(await this.loadData());
 	}
 
 	async saveSettings(): Promise<void> {
 		await this.saveData(this.settings);
-	}
-}
-
-export class TemplateSettingTab extends PluginSettingTab {
-	plugin: ObsidianPluginTemplate;
-
-	constructor(app: App, plugin: ObsidianPluginTemplate) {
-		super(app, plugin);
-		this.plugin = plugin;
+		this.video.refreshSettings();
 	}
 
-	// Declarative settings (Obsidian 1.14+)
-	getSettingDefinitions(): SettingDefinitionItem[] {
-		return [
-			{
-				type: "group",
-				heading: "General settings",
-				items: [
-					{
-						name: "Example setting",
-						desc: "An example setting description",
-						control: {
-							type: "text",
-							key: "mySetting",
-						},
-					},
-				],
-			},
-		];
+	applyTranscriptHeading(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType(TRANSCRIPT_VIEW_TYPE)) {
+			if (leaf.view instanceof TranscriptView) void leaf.view.reload();
+		}
 	}
 
-	// Obsidian 1.14 removed per-control onChange; control updates flow through setControlValue.
-	async setControlValue(key: string, value: unknown): Promise<void> {
-		await super.setControlValue(key, value);
+	async importSaverSettings(): Promise<void> {
+		try {
+			if (this.settings.saverSettingsImported) {
+				new Notice("Perplexity Saver video settings have already been imported.");
+				return;
+			}
+			const file = normalizePath(
+				`${this.app.vault.configDir}/plugins/perplexity-saver/data.json`
+			);
+			if (!(await this.app.vault.adapter.exists(file))) {
+				throw new Error("Perplexity Saver's saved settings were not found in this vault.");
+			}
+			const saved: unknown = JSON.parse(await this.app.vault.adapter.read(file));
+			const next = readSettings(saved);
+			const choice = await askNoteDecision(
+				this.app,
+				"Import video preferences?",
+				"Replace Watchword's video preferences, saved playback positions and viewing workspaces with Perplexity Saver's? Saver's settings and your notes will not be changed. Reassign video hotkeys to Watchword in Obsidian's Hotkeys settings.",
+				[
+					{ label: "Cancel", value: "cancel" },
+					{ label: "Import", value: "import", cta: true },
+				]
+			);
+			if (choice !== "import") return;
+			next.saverSettingsImported = true;
+			await this.saveData(next);
+			this.settings = next;
+			this.video.refreshSettings();
+			this.applyTranscriptHeading();
+			new Notice(
+				"Imported video settings into Watchword. Reassign your video hotkeys in Settings → Hotkeys."
+			);
+		} catch (error: unknown) {
+			console.error("Watchword: settings import failed", error);
+			new Notice(
+				`Could not import video settings: ${error instanceof Error ? error.message : String(error)}`
+			);
+		}
 	}
 }
