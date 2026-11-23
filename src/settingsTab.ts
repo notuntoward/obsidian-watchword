@@ -136,21 +136,6 @@ export class WatchwordSettingTab extends PluginSettingTab {
 	getSettingDefinitions(): SettingDefinitionItem[] {
 		return [
 			{
-				name: "Import video settings from Perplexity Saver",
-				desc: "One-time import of video preferences, playback positions and saved workspaces. Notes, Saver settings and hotkeys are not changed.",
-				render: (setting) => {
-					setting.addButton((button) =>
-						button
-							.setButtonText("Import video settings")
-							.setDisabled(this.plugin.settings.saverSettingsImported)
-							.onClick(async () => {
-								await this.plugin.importSaverSettings();
-								this.update();
-							})
-					);
-				},
-			},
-			{
 				type: "group",
 				heading: "YouTube transcripts",
 				items: [

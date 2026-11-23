@@ -13,7 +13,6 @@ import type { TranscriptPanelLocation, TranscriptSearchSettings } from "./litNot
 import { parseTranscriptShortcut } from "./litNote/transcriptShortcuts";
 
 export interface WatchwordSettings {
-	saverSettingsImported: boolean;
 	transcriptHeading: string;
 	collapseTranscriptOnOpen: boolean;
 	timestampClickAction: TimestampClickAction;
@@ -44,7 +43,6 @@ export interface WatchwordSettings {
 }
 
 export const DEFAULT_SETTINGS: WatchwordSettings = {
-	saverSettingsImported: false,
 	transcriptHeading: DEFAULT_TRANSCRIPT_HEADING,
 	collapseTranscriptOnOpen: true,
 	timestampClickAction: "viewer",

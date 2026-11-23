@@ -44,6 +44,7 @@ import {
 	readInlineTimings,
 	formatClock,
 	parseYouTubeUrl,
+	watchUrl,
 	timestampClipboardText,
 	type TimestampCopyFormat,
 } from "commons/youtube";
@@ -127,6 +128,89 @@ interface TranscriptRow {
 	timingUncertain?: boolean;
 	paragraphStart?: boolean;
 	captionFallback?: boolean;
+	captionTurn?: boolean;
+}
+
+interface TranscriptExcerpt {
+	text: string;
+	startSec: number;
+	timingUncertain: boolean;
+}
+
+/**
+ * Split reading rows at caption turn markers without changing the saved text or
+ * the offsets used by timing and navigation.
+ */
+function splitCaptionTurns(
+	rows: TranscriptRow[],
+	prepared: ReturnType<typeof prepareTranscript>,
+	alignment?: WordTimings | null
+): TranscriptRow[] {
+	const result: TranscriptRow[] = [];
+	const wordIndexes = new Map(prepared.words.map((word, i) => [word.start, i]));
+	let pendingTurn = false;
+	for (const row of rows) {
+		if (row.sourceStart === undefined) {
+			result.push(row);
+			continue;
+		}
+		const rowStart = row.sourceStart;
+		const markers = [...row.text.matchAll(/(?<!\S)>>(?!>)(?=\s|$)/g)].filter((match) => {
+			const offset = rowStart + match.index;
+			const cueIndex = currentRowIndex(prepared.cueStarts, offset);
+			const cueStart = prepared.cueStarts[cueIndex] === offset;
+			const before = prepared.text.slice(prepared.cueStarts[cueIndex], offset);
+			const next = /^\s*(\S)/.exec(prepared.text.slice(offset + 2))?.[1];
+			if (!next || (!cueStart && /\d/.test(next)) || (before.match(/`/g)?.length ?? 0) % 2 !== 0) return false;
+			return cueStart || before.trim().split(/\s+/).filter(Boolean).length >= 2 ||
+				(/[.!?]\s*$/.test(before) && before.trim().length > 1);
+		});
+		if (!markers.length) {
+			result.push(pendingTurn ? { ...row, captionTurn: true } : row);
+			pendingTurn = false;
+			continue;
+		}
+		let start = 0;
+		let turn: boolean = pendingTurn;
+		const append = (end: number): void => {
+			const part = row.text.slice(start, end);
+			const text = part.trim();
+			if (!text) return;
+			const sourceStart = rowStart + start + part.indexOf(text);
+			const cueIndex = currentRowIndex(prepared.cueStarts, sourceStart);
+			const cue = prepared.lines[cueIndex];
+			const cuePrefix = prepared.text.slice(prepared.cueStarts[cueIndex], sourceStart);
+			const atCueStart = /^(?:\s*>>\s*)*$/.test(cuePrefix);
+			const wordIndex = wordIndexes.get(sourceStart);
+			const timed = wordIndex === undefined ? null : alignment?.words[wordIndex];
+			const isOriginalStart = sourceStart === rowStart;
+			const startSec = isOriginalStart ? row.startSec : Math.max(
+				result.at(-1)?.startSec ?? 0,
+				cue.startSec,
+				timed?.[0] ?? 0
+			);
+			const videoId = alignment?.videoId ?? parseYouTubeUrl(cue.url)?.videoId;
+			result.push({
+				...row,
+				text,
+				sourceStart,
+				startSec,
+				url: isOriginalStart ? row.url : videoId && startSec !== cue.startSec ? watchUrl(videoId, startSec) : cue.url,
+				endSec: undefined,
+				timingUncertain: isOriginalStart ? row.timingUncertain : !timed && !atCueStart,
+				captionTurn: turn || undefined,
+			});
+			turn = false;
+		};
+		for (const marker of markers) {
+			append(marker.index);
+			start = marker.index + marker[0].length;
+			turn = true;
+		}
+		append(row.text.length);
+		pendingTurn = turn;
+	}
+	return result;
 }
 
 /**
@@ -157,11 +241,11 @@ export function transcriptRows(
 		startSec: line.startSec, url: line.url, text: line.text,
 		sourceStart: offsets.get(line),
 	}));
-	if (mode === "sentences") return alignment ? alignedSentenceRows(prepared, alignment)
-		: sentenceRows(prepared).map((row) => ({ ...row, timingUncertain: !prepared.cueStarts.includes(row.sourceStart) }));
+	if (mode === "sentences") return splitCaptionTurns(alignment ? alignedSentenceRows(prepared, alignment)
+		: sentenceRows(prepared).map((row) => ({ ...row, timingUncertain: !prepared.cueStarts.includes(row.sourceStart) })), prepared, alignment);
 	if (mode === "aligned-sentences") {
 		if (!alignment) throw new Error("Word timings are unavailable for this transcript.");
-		return alignedSentenceRows(prepared, alignment);
+		return splitCaptionTurns(alignedSentenceRows(prepared, alignment), prepared, alignment);
 	}
 	if (mode === "readable-paragraphs") {
 		const cueStarts = new Set(prepared.cueStarts);
@@ -171,8 +255,15 @@ export function transcriptRows(
 			? prepared.lines.map((line, i) => ({ startSec: line.startSec, url: line.url, text: line.text, sourceStart: prepared.cueStarts[i] }))
 			: alignment ? alignedSentenceRows(prepared, alignment)
 				: sentences.map((row) => ({ ...row, timingUncertain: !cueStarts.has(row.sourceStart) }));
-		return groupSentencesIntoParagraphs(units, captionFallback && isEnglishTranscript(prepared.language) ? undefined : prepared.language)
-			.flatMap((group) => group.map((row, i) => ({ ...row, paragraphStart: i === 0, captionFallback })));
+		const turns = splitCaptionTurns(units, prepared, alignment);
+		const sections: TranscriptRow[][] = [];
+		for (const row of turns) {
+			if (!sections.length || row.captionTurn) sections.push([]);
+			sections[sections.length - 1].push(row);
+		}
+		return sections.flatMap((section) =>
+			groupSentencesIntoParagraphs(section, captionFallback && isEnglishTranscript(prepared.language) ? undefined : prepared.language)
+				.flatMap((group) => group.map((row, i) => ({ ...row, paragraphStart: i === 0, captionFallback }))));
 	}
 	const cues = storedLinesToCues(lines).map((cue, i) => ({ ...cue, sourceStart: prepared.cueStarts[i] }));
 	return buildTranscriptParagraphs(cues).map((p) => ({
@@ -423,6 +514,13 @@ export class TranscriptView extends ItemView {
 		});
 		this.scope.register(["Mod"], "F", () => {
 			this.focusSearch();
+			return false;
+		});
+		this.scope.register(["Mod"], "C", (evt) => {
+			if (evt.isComposing || !this.paneHasKeyboard()) return true;
+			const excerpt = this.selectedTextExcerpt();
+			if (!excerpt) return true;
+			void this.copyExcerpt(excerpt, false, false);
 			return false;
 		});
 		this.scope.register(["Ctrl"], "N", (evt) => this.moveFocusedRow(1, evt));
@@ -1028,8 +1126,25 @@ export class TranscriptView extends ItemView {
 			this.refreshPlaybackControls();
 		}
 		const actions = controls.createDiv({ cls: "perplexity-saver-transcript-control-group" });
+		let selectedText: TranscriptExcerpt | null = null;
 		const more = this.iconButton(actions, "ellipsis", "More transcript options", () => {
 			const menu = new Menu();
+			const excerpt = selectedText ?? this.selectedTextExcerpt();
+			selectedText = null;
+			if (excerpt) {
+				menu.addItem((item) => item.setTitle("Copy selection with timestamp")
+					.onClick(() => void this.copyExcerpt(excerpt, true)));
+			}
+			const selectedRow = this.rendered[this.selectedRowIndex()]?.row;
+			if (selectedRow) {
+				const unit = this.getNavigationUnit();
+				menu.addItem((item) => item.setTitle(`Copy selected ${unit} with timestamp`)
+					.onClick(() => void this.copyExcerpt({
+						text: selectedRow.text,
+						startSec: selectedRow.startSec,
+						timingUncertain: !!selectedRow.timingUncertain,
+					}, true)));
+			}
 			if (this.filePath && this.host.runPlaybackControl) {
 				const filePath = this.filePath;
 				menu.addItem((item) => item.setTitle("Go to time...").onClick(() => this.host.runPlaybackControl?.(filePath, "go-to-time")));
@@ -1050,6 +1165,8 @@ export class TranscriptView extends ItemView {
 			const rect = more.getBoundingClientRect();
 			menu.showAtPosition({ x: rect.left, y: rect.bottom }, more.ownerDocument);
 		});
+		more.addEventListener("pointerdown", () => { selectedText = this.selectedTextExcerpt(); });
+		more.addEventListener("keydown", () => { selectedText = null; });
 		more.setAttribute("aria-haspopup", "menu");
 		this.playingPassageBtn = this.iconButton(header, "locate", "Show playing passage", () => {
 			// With Follow on this ends the hold; with Follow off it stays a one-time reveal.
@@ -1121,6 +1238,11 @@ export class TranscriptView extends ItemView {
 				} else {
 					rowEl.createSpan({ cls: "perplexity-saver-transcript-time", text: stamp });
 				}
+			}
+			if (row.captionTurn) {
+				const marker = rowEl.createSpan({ cls: "perplexity-saver-transcript-turn", text: "│" });
+				marker.setAttribute("role", "img");
+				marker.setAttribute("aria-label", "Caption turn");
 			}
 			const textEl = rowEl.createEl(this.mode === "readable-paragraphs" ? "span" : "div", { cls: "perplexity-saver-transcript-text", text: row.text });
 			this.rendered.push({ row, el: rowEl, textEl, highlighted: false, ranges: [] });
@@ -1547,6 +1669,11 @@ export class TranscriptView extends ItemView {
 				});
 			}).appendText(`Insert ${stamp}`);
 		}
+		this.iconButton(bar, "copy", `Copy selected ${this.getNavigationUnit()}`, () => void this.copyExcerpt({
+			text: row.text,
+			startSec: row.startSec,
+			timingUncertain: !!row.timingUncertain,
+		}, false));
 		this.iconButton(bar, "copy", "Copy selected timestamp", () => void this.copyRowLink(index));
 	}
 
@@ -1672,6 +1799,57 @@ export class TranscriptView extends ItemView {
 	private hasTextSelection(): boolean {
 		const sel = this.listEl?.ownerDocument.getSelection();
 		return !!sel && !sel.isCollapsed && sel.toString().trim().length > 0;
+	}
+
+	private selectedTextExcerpt(): TranscriptExcerpt | null {
+		const selection = this.listEl?.ownerDocument.getSelection();
+		if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
+		const range = selection.getRangeAt(0);
+		let excerpt: TranscriptExcerpt | null = null;
+		let previousParent: HTMLElement | null = null;
+		for (const { row, el, textEl } of this.rendered) {
+			if (this.listEl?.hasClass("is-filtered") && !el.hasClass("is-match")) continue;
+			if (!range.intersectsNode(textEl)) continue;
+			const start = range.comparePoint(textEl, 0);
+			const end = range.comparePoint(textEl, textEl.childNodes.length);
+			const part = range.cloneRange();
+			if (start === 0) part.setStart(textEl, 0);
+			if (end === 0) part.setEnd(textEl, textEl.childNodes.length);
+			const text = part.toString().trim();
+			if (!text) continue;
+			if (!excerpt) {
+				const prefix = textEl.ownerDocument.createRange();
+				prefix.selectNodeContents(textEl);
+				prefix.setEnd(part.startContainer, part.startOffset);
+				excerpt = { text, startSec: row.startSec, timingUncertain: !!row.timingUncertain || !!prefix.toString().trim() };
+			} else {
+				const separator = this.mode === "readable-paragraphs"
+					? previousParent !== el.parentElement ? "\n\n" : needsSpaceBetween(excerpt.text, text) ? " " : ""
+					: "\n";
+				excerpt.text += separator + text;
+			}
+			previousParent = el.parentElement;
+		}
+		return excerpt;
+	}
+
+	private async copyExcerpt(excerpt: TranscriptExcerpt, withTimestamp: boolean, notifySuccess = true): Promise<void> {
+		const win = this.contentEl.ownerDocument.defaultView;
+		if (!win) {
+			new Notice("Could not access the transcript window for copying.");
+			return;
+		}
+		const text = withTimestamp
+			? `[${excerpt.timingUncertain ? "≈ " : ""}${formatClock(excerpt.startSec)}] ${excerpt.text}`
+			: excerpt.text;
+		try {
+			const copied = await writeClipboardIn(win, text);
+			if (!copied) new Notice("Could not write to the clipboard.");
+			else if (notifySuccess) new Notice("Copied transcript text.");
+		} catch (error: unknown) {
+			console.error("Watchword: could not copy selected transcript text", error);
+			new Notice("Could not write to the clipboard.");
+		}
 	}
 
 	/** Copy the row's formatted timestamp to the clipboard; never mutate the note. */

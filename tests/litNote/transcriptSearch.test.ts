@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App, WorkspaceLeaf } from "obsidian";
 import "commons/testing";
 import { dispatchSearchNavigation } from "commons/search";
+import * as windowsApi from "commons/windows";
 import { hiddenTranscriptNavigationRows, transcriptSearchCommands, TranscriptView, type TranscriptSearchSettings, type TranscriptViewHost } from "../../src/litNote/transcriptView";
 import { prepareTranscript, parseStoredTranscript, writeInlineTimings, type WordTimings } from "commons/youtube";
 import { createdNotices } from "../__mocks__/obsidian";
@@ -119,6 +120,147 @@ async function panel(doc = document, host: Partial<TranscriptViewHost> = {}, ali
 }
 
 describe("transcript reading formats and saved timing", () => {
+	it.each([false, true])("copies selected transcript text through the host shortcut scope (popout=%s)", async (popout) => {
+		const doc = popout ? document.implementation.createHTMLDocument() : document;
+		const win = popout ? Object.create(window) as Window : window;
+		if (popout) {
+			stubPopout(doc);
+			Object.defineProperty(doc, "defaultView", { configurable: true, value: win });
+		}
+		const clipboard = vi.spyOn(windowsApi, "writeClipboardIn").mockResolvedValue(true);
+		try {
+			const view = await panel(doc, {}, undefined, "abcdefghijk",
+				"# Transcript\n[0:12](https://youtu.be/abcdefghijk?t=12) First sentence.\n[0:20](https://youtu.be/abcdefghijk?t=20) Second sentence.\n");
+			view.containerEl = view.contentEl;
+			const text = view.contentEl.querySelectorAll<HTMLElement>(".perplexity-saver-transcript-text");
+			const range = doc.createRange();
+			range.setStart(text[0].firstChild!, 6);
+			range.setEnd(text[1].firstChild!, 6);
+			if (popout) {
+				Object.defineProperty(doc, "activeElement", { configurable: true, value: rows(view)[0] });
+				const selection = Object.create(window.getSelection()!) as Selection;
+				Object.defineProperties(selection, {
+					isCollapsed: { value: false },
+					rangeCount: { value: 1 },
+					getRangeAt: { value: () => range },
+				});
+				vi.spyOn(doc, "getSelection").mockReturnValue(selection);
+			} else {
+				rows(view)[0].focus();
+				const selection = doc.getSelection()!;
+				selection.removeAllRanges();
+				selection.addRange(range);
+			}
+			createdNotices.length = 0;
+			const event = new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true, cancelable: true });
+			const handled = scopeHandlers.get("C")?.(event);
+			expect(clipboard).toHaveBeenCalledWith(win, "sentence. Second");
+			expect(handled).toBe(false);
+			await Promise.resolve();
+			expect(createdNotices).toHaveLength(0);
+			const input = view.contentEl.querySelector<HTMLInputElement>("input")!;
+			if (popout) Object.defineProperty(doc, "activeElement", { configurable: true, value: input });
+			else input.focus();
+			expect(scopeHandlers.get("C")!(event)).toBe(true);
+			expect(clipboard).toHaveBeenCalledTimes(1);
+			if (popout) Object.defineProperty(doc, "activeElement", { configurable: true, value: rows(view)[0] });
+			else rows(view)[0].focus();
+			if (popout) vi.spyOn(doc, "getSelection").mockReturnValue(null);
+			else doc.getSelection()!.removeAllRanges();
+			expect(scopeHandlers.get("C")!(event)).toBe(true);
+		} finally {
+			clipboard.mockRestore();
+		}
+	});
+
+	it.each([false, true])("copies the selected row as text or with its time (popout=%s)", async (popout) => {
+		const doc = popout ? document.implementation.createHTMLDocument() : document;
+		const win = popout ? Object.create(window) as Window : window;
+		if (popout) {
+			stubPopout(doc);
+			Object.defineProperty(doc, "defaultView", { configurable: true, value: win });
+		}
+		const clipboard = vi.spyOn(windowsApi, "writeClipboardIn").mockResolvedValue(true);
+		const view = await panel(doc, {}, undefined, "abcdefghijk",
+			"# Transcript\n[0:12](https://youtu.be/abcdefghijk?t=12) First sentence. Second sentence.\n");
+		rows(view)[1].click();
+		view.contentEl.querySelector<HTMLElement>('[aria-label="Copy selected sentence"]')!.click();
+		await vi.waitFor(() => expect(clipboard).toHaveBeenLastCalledWith(win, "Second sentence."));
+		view.contentEl.querySelector<HTMLElement>('[aria-label="More transcript options"]')!.click();
+		menuChoices.find((item) => item.title === "Copy selected sentence with timestamp")!.run!();
+		await vi.waitFor(() => expect(clipboard).toHaveBeenLastCalledWith(win, "[≈ 0:12] Second sentence."));
+		clipboard.mockResolvedValueOnce(false);
+		view.contentEl.querySelector<HTMLElement>('[aria-label="Copy selected sentence"]')!.click();
+		await vi.waitFor(() => expect(createdNotices.at(-1)?.message).toBe("Could not write to the clipboard."));
+		clipboard.mockRestore();
+	});
+
+	it.each([false, true])("copies only selected transcript text with the first passage time (popout=%s)", async (popout) => {
+		const doc = popout ? document.implementation.createHTMLDocument() : document;
+		const win = popout ? Object.create(window) as Window : window;
+		if (popout) {
+			stubPopout(doc);
+			Object.defineProperty(doc, "defaultView", { configurable: true, value: win });
+		}
+		const clipboard = vi.spyOn(windowsApi, "writeClipboardIn").mockResolvedValue(true);
+		const view = await panel(doc, {}, undefined, "abcdefghijk",
+			"# Transcript\n[0:12](https://youtu.be/abcdefghijk?t=12) First sentence.\n[0:20](https://youtu.be/abcdefghijk?t=20) Second sentence.\n");
+		const text = view.contentEl.querySelectorAll<HTMLElement>(".perplexity-saver-transcript-text");
+		const range = doc.createRange();
+		range.setStart(text[0].firstChild!, 6);
+		range.setEnd(text[1].firstChild!, 6);
+		let selected = true;
+		const selection = popout ? null : doc.getSelection()!;
+		if (popout) {
+			const popoutSelection = Object.create(window.getSelection()!) as Selection;
+			Object.defineProperties(popoutSelection, {
+				isCollapsed: { get: () => !selected },
+				rangeCount: { get: () => selected ? 1 : 0 },
+				getRangeAt: { value: () => range },
+			});
+			vi.spyOn(doc, "getSelection").mockReturnValue(popoutSelection);
+		} else {
+			selection!.removeAllRanges();
+			selection!.addRange(range);
+		}
+		const more = view.contentEl.querySelector<HTMLElement>('[aria-label="More transcript options"]')!;
+		more.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+		if (selection) selection.removeAllRanges();
+		else selected = false;
+		more.click();
+		menuChoices.find((item) => item.title === "Copy selection with timestamp")!.run!();
+		await vi.waitFor(() => expect(clipboard).toHaveBeenCalledWith(win, "[≈ 0:12] sentence. Second"));
+		menuChoices.length = 0;
+		range.setStart(text[0].firstChild!, 0);
+		range.setEnd(text[0].firstChild!, 5);
+		if (selection) selection.addRange(range);
+		else selected = true;
+		more.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+		more.click();
+		menuChoices.find((item) => item.title === "Copy selection with timestamp")!.run!();
+		await vi.waitFor(() => expect(clipboard).toHaveBeenLastCalledWith(win, "[0:12] First"));
+		clipboard.mockRestore();
+	});
+
+	it("shows the same accessible turn marker in reading views, but preserves captions", async () => {
+		const view = await panel(document, {}, undefined, "abcdefghijk",
+			"# Transcript\n[0:00](https://youtu.be/abcdefghijk?t=0) First speaker. >> Second speaker.\n");
+		const marker = () => view.contentEl.querySelectorAll('[aria-label="Caption turn"]');
+		expect(marker()).toHaveLength(1);
+		expect(view.contentEl.querySelectorAll(".perplexity-saver-transcript-paragraph")).toHaveLength(2);
+		rows(view)[1].click();
+		const select = view.contentEl.querySelector("select")!;
+		select.value = "sentences";
+		select.dispatchEvent(new Event("change"));
+		expect(marker()).toHaveLength(1);
+		expect(rows(view)[1].textContent).toContain("Second speaker.");
+		expect(rows(view)[1].classList.contains("is-selected")).toBe(true);
+		select.value = "lines";
+		select.dispatchEvent(new Event("change"));
+		expect(marker()).toHaveLength(0);
+		expect(rows(view)[0].textContent).toContain(">> Second speaker.");
+	});
+
 	it("leaves workspace closing in More without duplicate header close buttons", async () => {
 		const closeMedia = vi.fn();
 		const view = await panel(document, { closeMedia });

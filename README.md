@@ -45,9 +45,13 @@ These keys apply only while the player has focus, so they do not interrupt typin
 
 **Video: show or hide transcript** opens the note's saved transcript. Choose **Paragraphs**, **Sentences**, or the original **Captions**; changing the view does not rewrite the note. Paragraphs group complete sentences for reading; sentences and captions show timestamps and playback highlighting. Approximate sentence starts are marked **≈**.
 
+For recognized `>>` caption turns, Paragraphs starts a new paragraph and both reading views show a subtle turn marker. Markers do not identify speakers, and captions may omit turns. The original notation remains in Captions and in the saved note.
+
 Watchword uses caption language metadata when available. Other or unknown languages use a simpler paragraph grouping; text without sentence punctuation may be grouped as captions instead. Older transcripts remain readable. Changing their text or timing links can invalidate saved word timings.
 
 The panel normally follows playback. Browsing or searching temporarily holds automatic scrolling without changing the follow preference. Press **Esc** on a row, play a selected row, or use **Follow video** / **Show playing passage** to return to the playing passage. Selecting a sentence does not seek or start playback.
+
+Select transcript text across one or more passages and press **Ctrl+C** (or **Cmd+C** on macOS) to copy it without timestamps, or choose **More → Copy selection with timestamp**. The timestamp is the start of the first selected passage; a partial passage or uncertain timing is marked **≈**. Clicking a sentence or caption also offers **Copy selected sentence/caption** and, under **More**, a timestamped version. These actions copy text without changing the note or playback.
 
 ### Search and navigation
 

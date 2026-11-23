@@ -8,6 +8,9 @@ test("rendered reading and video toolbars keep usable task groups at narrow widt
 		bundle: true, write: false, format: "iife", globalName: "ReadingUI",
 		external: ["obsidian", "crypto", "commons/windows", "commons/workspace", "commons/os"],
 	});
+	await page.route("http://watchword.localhost/", (route) => route.fulfill({ contentType: "text/html", body: "" }));
+	await page.goto("http://watchword.localhost/");
+	await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: "http://watchword.localhost" });
 	await page.setContent(`<style>
 		* { box-sizing: border-box; } body { margin: 0; font: 14px/20px sans-serif; }
 		:root { --size-4-1: 4px; --size-4-2: 8px; --size-4-3: 12px; --size-2-1: 2px; --font-ui-smaller: 12px; --font-smallest: 11px; --line-height-normal: 1.5; --background-modifier-border: #ddd; --background-modifier-border-focus: #999; --text-selection: rgba(100,80,220,.2); --text-faint: #888; --interactive-accent: #7b68ee; --text-accent: #7b68ee; --interactive-accent-hsl: 254, 80%, 68%; --radius-s: 4px; }
@@ -57,20 +60,29 @@ test("rendered reading and video toolbars keep usable task groups at narrow widt
 			setPlaceholder(v) { this.inputEl.placeholder=v; return this; } setValue(v) { this.inputEl.value=v; return this; }
 			getValue() { return this.inputEl.value; } onChange(fn) { this.inputEl.addEventListener("input",()=>fn(this.inputEl.value)); return this; }
 		}
-		const obsidian = { ItemView, DropdownComponent, SearchComponent, Platform:{isDesktopApp:true}, Notice:class {}, Scope:class {register(){}},
+		class Scope {
+			handlers = [];
+			register(modifiers,key,callback) { this.handlers.push({modifiers,key,callback}); }
+			dispatch(event) {
+				const handler = this.handlers.find(h => h.key.toLowerCase() === event.key.toLowerCase()
+					&& h.modifiers.includes("Mod") && event.ctrlKey && !event.altKey && !event.shiftKey);
+				return handler?.callback(event);
+			}
+		}
+		const obsidian = { ItemView, DropdownComponent, SearchComponent, Platform:{isDesktopApp:true}, Notice:class {}, Scope,
 			getFrontMatterInfo:()=>({contentStart:0}),
 			setIcon(el,name) { el.dataset.icon=name; el.querySelectorAll("svg").forEach(svg=>svg.remove()); const svg=el.ownerDocument.createElementNS("http://www.w3.org/2000/svg","svg"); el.appendChild(svg); } };
 		globalThis.require = name => name === "obsidian" ? new Proxy(obsidian,{get:(o,k)=>o[k] || class {}})
 			: name === "crypto" ? { createHash:()=>({update(){return this;},digest:()=>"a".repeat(64)}) }
 			: name === "commons/workspace" ? { getWindowForLeaf:()=>window }
-			: name === "commons/windows" ? { requestFrameIn:()=>()=>{} }
+			: name === "commons/windows" ? { requestFrameIn:()=>()=>{}, writeClipboardIn:async (win,text)=>{ await win.navigator.clipboard.writeText(text); return true; } }
 			: {};
 	` });
 	await page.addScriptTag({ content: bundled.outputFiles[0].text });
 	await page.addScriptTag({ content: `
 		(async () => {
 			const text = "# Transcript\\n<!-- saver-transcript-language: en -->\\n" + Array.from({length:40},(_,i)=>
-				'[0:00](https://youtu.be/abcdefghijk?t='+i*4+' "'+i*4+'-'+(i*4+4)+'") Sentence '+i+' contains enough words for comfortable paragraph reading.\\n').join("");
+				'[0:00](https://youtu.be/abcdefghijk?t='+i*4+' "'+i*4+'-'+(i*4+4)+'") '+(i===30?'>> ':'')+'Sentence '+i+' contains enough words for comfortable paragraph reading.\\n').join("");
 			const app = { scope:{}, vault:{getFileByPath:()=>({path:"note.md",basename:"A very long literature note title for this transcript"}),cachedRead:async()=>text,on:()=>({})},
 				metadataCache:{on:()=>({}),getFileCache:()=>({headings:[{heading:"Transcript",level:1,position:{start:{offset:0},end:{offset:12}}}]})},
 				workspace:{on:()=>({}),requestSaveLayout(){}} };
@@ -80,6 +92,15 @@ test("rendered reading and video toolbars keep usable task groups at narrow widt
 				isVideoVisible:()=>{ document.querySelector("#video").isShown(); return false; } };
 			const transcript = new ReadingUI.TranscriptView({app},host);
 			transcript.contentEl = document.querySelector("#transcript");
+			transcript.containerEl = transcript.contentEl;
+			window.addEventListener("keydown", event => {
+				if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "c"
+					&& transcript.contentEl.contains(document.activeElement)) {
+					transcript.scope.dispatch(event);
+					event.preventDefault();
+					event.stopPropagation();
+				}
+			}, true);
 			await transcript.setState({file:"note.md"},{history:false}); await transcript.onOpen();
 			globalThis.transcriptView=transcript;
 			const video = new ReadingUI.VideoView({app},{getTranscriptHeading:()=>"Transcript",getToolbarCaptureAction:()=>"insert",
@@ -92,6 +113,27 @@ test("rendered reading and video toolbars keep usable task groups at narrow widt
 		})().catch(error=>{ globalThis.uiError=error.message; });
 	` });
 	await expect.poll(() => page.evaluate(() => (globalThis as unknown as { uiReady?: boolean; uiError?: string }).uiError ?? (globalThis as unknown as { uiReady?: boolean }).uiReady)).toBe(true);
+	await page.evaluate(() => {
+		const input = document.createElement("textarea");
+		input.id = "copy-test-target";
+		document.body.appendChild(input);
+		input.focus();
+	});
+	const firstText = page.locator("#transcript .perplexity-saver-transcript-text").first();
+	const firstBox = (await firstText.boundingBox())!;
+	const lastBox = (await page.locator("#transcript .perplexity-saver-transcript-text").nth(2).boundingBox())!;
+	await page.mouse.move(firstBox.x + 5, firstBox.y + firstBox.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(lastBox.x + Math.min(lastBox.width - 5, 200), lastBox.y + lastBox.height / 2, { steps: 10 });
+	await page.mouse.up();
+	const selected = await page.evaluate(() => window.getSelection()?.toString() ?? "");
+	expect(selected.length).toBeGreaterThan(5);
+	await page.keyboard.press("Control+C");
+	await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(selected);
+	await page.locator("#copy-test-target").focus();
+	await page.keyboard.press("Control+V");
+	await expect(page.locator("#copy-test-target")).toHaveValue(selected);
+	await page.locator("#copy-test-target").evaluate((el) => el.remove());
 	await expect(page.locator("#video .perplexity-saver-video-insert-timestamp")).toHaveText("Insert 2:12:34");
 	await page.evaluate(() => {
 		const ui = (globalThis as unknown as { ReadingUI: { EditorView: typeof import("@codemirror/view").EditorView; EditorState: typeof import("@codemirror/state").EditorState; insertionTargetMarker: typeof import("../../src/video/insertionMarker").insertionTargetMarker } }).ReadingUI;
@@ -120,6 +162,16 @@ test("rendered reading and video toolbars keep usable task groups at narrow widt
 	});
 	await expect(page.locator("#transcript select option")).toHaveText(["Paragraphs", "Sentences", "Captions"]);
 	await expect(page.locator("#transcript select")).toHaveValue("readable-paragraphs");
+	const turn = page.locator('#transcript [aria-label="Caption turn"]');
+	await expect(turn).toHaveCount(1);
+	await expect(turn).toBeVisible();
+	await page.locator("#transcript select").selectOption("sentences");
+	await expect(turn).toHaveCount(1);
+	await expect(turn).toBeVisible();
+	await page.locator("#transcript select").selectOption("lines");
+	await expect(turn).toHaveCount(0);
+	await expect(page.locator("#transcript .perplexity-saver-transcript-text").nth(30)).toContainText(">> Sentence 30");
+	await page.locator("#transcript select").selectOption("readable-paragraphs");
 	await expect(page.getByRole("button", { name: "Compare segmentations" })).toHaveCount(0);
 	await expect(page.locator("#transcript .perplexity-saver-transcript-time")).toHaveCount(0);
 	await expect(page.locator("#transcript .perplexity-saver-transcript-count")).toHaveCount(0);

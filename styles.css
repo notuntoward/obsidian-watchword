@@ -352,6 +352,12 @@
 	line-height: var(--line-height-normal);
 }
 
+.perplexity-saver-transcript-turn {
+	color: var(--text-muted);
+	margin-inline-end: 0.3em;
+	user-select: none;
+}
+
 /* YouTube video viewer */
 .perplexity-saver-video-view,
 .workspace-leaf-content > .view-content.perplexity-saver-video-view {
