@@ -19,6 +19,7 @@ jobs:
     name: Analyze JavaScript/TypeScript
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       security-events: write
 
     steps:
