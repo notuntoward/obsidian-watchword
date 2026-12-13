@@ -434,8 +434,12 @@ test("the side marker follows real note, embedded-player and transcript clicks a
 			name: "single-test-window",
 			setup(build) {
 				build.onResolve({ filter: /^commons\/windows$/ }, () => ({ path: "windows", namespace: "test" }));
-				build.onLoad({ filter: /.*/, namespace: "test" }, () => ({
+				build.onResolve({ filter: /^obsidian$/ }, () => ({ path: "obsidian", namespace: "test" }));
+				build.onLoad({ filter: /^windows$/, namespace: "test" }, () => ({
 					contents: "export const forEachWindow = (plugin, setup) => { plugin.register(setup(window)); };",
+				}));
+				build.onLoad({ filter: /^obsidian$/, namespace: "test" }, () => ({
+					contents: "export class WorkspaceSplit {}; export const Platform = {};",
 				}));
 			},
 		}],

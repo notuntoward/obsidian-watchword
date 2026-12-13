@@ -752,3 +752,70 @@
 	background: var(--background-secondary);
 	overflow-wrap: anywhere;
 }
+
+/* Timestamp peek popover (keyboard peek on a YouTube timestamp link) */
+.watchword-peek {
+	position: fixed;
+	z-index: var(--layer-popover, 40);
+	max-width: calc(100vw - 16px);
+	max-height: 60vh;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m, 8px);
+	box-shadow: var(--shadow-s);
+	font-size: var(--font-ui-small);
+}
+
+.watchword-peek-image {
+	display: block;
+	width: 100%;
+	max-height: 180px;
+	object-fit: contain;
+	background: var(--background-secondary);
+	flex: none;
+}
+
+.watchword-peek-transcript {
+	overflow-y: auto;
+	max-height: 240px;
+	padding: var(--size-4-1);
+	outline: none;
+}
+
+.watchword-peek-cue {
+	display: flex;
+	gap: var(--size-4-2);
+	padding: var(--size-2-2) var(--size-4-1);
+	border-radius: var(--radius-s);
+	color: var(--text-normal);
+}
+
+.watchword-peek-cue-time {
+	flex: none;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+	padding-top: 1px;
+}
+
+.watchword-peek-cue-text {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.watchword-peek-cue.is-active {
+	background: var(--background-modifier-hover);
+}
+
+.watchword-peek-cue.is-active .watchword-peek-cue-time {
+	color: var(--text-accent);
+}
+
+.watchword-peek-empty {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	padding: var(--size-4-2) var(--size-4-1);
+}

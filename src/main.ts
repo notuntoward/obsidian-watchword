@@ -3,6 +3,7 @@ import { VideoController } from "./video/videoController";
 import { DEFAULT_SETTINGS, readSettings, type WatchwordSettings } from "./settings";
 import { WatchwordSettingTab } from "./settingsTab";
 import { TRANSCRIPT_VIEW_TYPE, TranscriptView } from "./litNote/transcriptView";
+import { registerWatchwordPeeks } from "./peek/register";
 
 export type { WatchwordSettings };
 
@@ -24,6 +25,11 @@ export default class WatchwordPlugin extends Plugin {
 		});
 		this.video.registerEditorFeatures();
 		this.video.registerViews();
+		registerWatchwordPeeks(this, {
+			transcriptHeading: () => this.settings.transcriptHeading,
+			openTimestamp: (videoId, seconds, target, modifier) =>
+				this.video.openTimestampLink(videoId, seconds, target, modifier),
+		});
 		this.registerEvent(
 			this.app.vault.on("rename", (file, oldPath) => {
 				this.video.renameNote(oldPath, file.path);

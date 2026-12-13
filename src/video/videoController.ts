@@ -11,6 +11,7 @@ import {
 	findNoteVideoId,
 	linkUrlAt,
 	parseYouTubeUrl,
+	watchUrl,
 } from "commons/youtube";
 import { notifyNoTranscript, renameStrandedTranscriptHeadings } from "../litNote/transcriptHeadingRecovery";
 import { registerTranscriptFolding } from "../litNote/transcriptFolding";
@@ -53,7 +54,7 @@ import {
 	type PlacedInsertion,
 	type UnavailableInsertionTarget,
 } from "./noteInsertion";
-import { registerTimestampLinks, type TimestampRequest } from "./timestampLinks";
+import { opensInViewer, registerTimestampLinks, type TimestampRequest } from "./timestampLinks";
 import { nextPart, PART_ORDER, type NotePart } from "./switchParts";
 import { VideoWorkspaceModal, type PreferredVideoWorkspace, type VideoWorkspaceLayout } from "./workspaceLayout";
 import { BackgroundPlayback, type NotePlayback } from "./backgroundPlayback";
@@ -1056,6 +1057,24 @@ export class VideoController {
 			if (view instanceof TranscriptView && view.containerEl.contains(el)) return view.getFilePath();
 		}
 		return this.app.workspace.getActiveFile()?.path ?? null;
+	}
+
+	/**
+	 * Open a timestamp from the keyboard peek, mirroring a click on the timestamp link:
+	 * the configured click action chooses between the viewer and the browser, and
+	 * Ctrl/Cmd+Enter behaves like Ctrl/Cmd+click.
+	 */
+	openTimestampLink(videoId: string, seconds: number, target: Element, modifier: boolean): void {
+		const action = this.settings.timestampClickAction;
+		if (opensInViewer(action, modifier)) {
+			void this.openTimestamp({ videoId, seconds, target }).catch((error: unknown) => {
+				console.error("Watchword: could not open timestamp", error);
+				new Notice("Could not open timestamp in video viewer.");
+			});
+			return;
+		}
+		const win = target.ownerDocument?.defaultView;
+		if (win) win.open(watchUrl(videoId, Math.floor(seconds)), "_blank", "noopener");
 	}
 
 	private async openTimestamp(request: TimestampRequest): Promise<void> {
