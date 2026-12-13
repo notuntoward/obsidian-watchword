@@ -1,5 +1,6 @@
 import { StateEffect, StateField, type EditorState, type Text } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import type { EditorView } from "@codemirror/view";
+import { editorViewOf } from "commons/editor";
 import { GFM, parser } from "@lezer/markdown";
 import { flashEditorLine, LINE_FLASH_DEFAULT_PROFILE, type LineFlashMode } from "commons/flash";
 import { getActiveLeafInFocusedWindow, getEditorLeafLocations } from "commons/workspace";
@@ -80,7 +81,7 @@ export function resolveNoteInsertionEditor(app: App, filePath: string | null):
 		: "The associated note is not open in an editor." };
 	if (!(leaf.view instanceof MarkdownView) || leaf.view.getMode() !== "source") return { unavailable: "The associated note is not editable." };
 	const editorEl = leaf.view.containerEl.querySelector<HTMLElement>(".cm-editor");
-	const view = editorEl ? EditorView.findFromDOM(editorEl) : null;
+	const view = editorViewOf(editorEl);
 	if (!view || !view.dom.isConnected || view.state.readOnly) return { unavailable: "The associated note is not editable." };
 	return { leaf, view, filePath };
 }

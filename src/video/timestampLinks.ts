@@ -1,4 +1,4 @@
-import { EditorView } from "@codemirror/view";
+import { editorViewOf } from "commons/editor";
 import type { Plugin } from "obsidian";
 import { onEachDocument } from "commons/windows";
 import { registerLinkActivation, registerNativeLinkActivation } from "commons/links";
@@ -28,7 +28,7 @@ export function clickedLinkUrl(target: Element): string | null {
 	if (!editorEl || !target.closest(".cm-link, .cm-url, .cm-underline")) return null;
 	// Source mode edits on click; only live preview opens links.
 	if (!target.closest(".markdown-source-view.is-live-preview")) return null;
-	const view = EditorView.findFromDOM(editorEl as HTMLElement);
+	const view = editorViewOf(editorEl);
 	if (!view) return null;
 	try {
 		const pos = view.posAtDOM(target);
@@ -61,7 +61,7 @@ export function keyboardTimestamp(target: Element, action: TimestampClickAction)
 	const editorEl = target.closest(".cm-editor");
 	let url: string | null;
 	if (editorEl) {
-		const view = EditorView.findFromDOM(editorEl as HTMLElement);
+		const view = editorViewOf(editorEl);
 		if (!view || view.composing || view.state.selection.ranges.length !== 1 || !view.state.selection.main.empty) return null;
 		const head = view.state.selection.main.head;
 		const line = view.state.doc.lineAt(head);

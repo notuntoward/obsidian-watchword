@@ -1,5 +1,6 @@
 import { StateEffect, Transaction } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import { editorViewOf } from "commons/editor";
 import { editorInfoField, type Plugin } from "obsidian";
 import { getEditorLeafLocations } from "commons/workspace";
 import { forEachWindow } from "commons/windows";
@@ -89,7 +90,7 @@ export function registerInsertionTargetMarker(plugin: Plugin, settings: () => { 
 	const refresh = (): void => {
 		for (const { leaf } of getEditorLeafLocations(app)) {
 			const element = leaf.view.containerEl.querySelector<HTMLElement>(".cm-editor");
-			const view = element ? EditorView.findFromDOM(element) : null;
+			const view = editorViewOf(element);
 			if (view) view.dispatch({ effects: refreshMarker.of(null), annotations: Transaction.addToHistory.of(false) });
 		}
 	};

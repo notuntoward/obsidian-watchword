@@ -1,5 +1,6 @@
 import { EditorState, Facet, StateEffect, StateField, Transaction, type Extension, type Text } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
+import { editorViewOf } from "commons/editor";
 import { parser } from "@lezer/markdown";
 import { editorInfoField, getFrontMatterInfo, MarkdownView, Notice, setIcon, setTooltip, type Plugin, type TFile } from "obsidian";
 import { getActiveLeafInFocusedWindow } from "commons/workspace";
@@ -243,7 +244,7 @@ export function registerTranscriptProtection(plugin: Plugin, heading: () => stri
 				const leaf = getActiveLeafInFocusedWindow(plugin.app, { includeSidebars: true });
 				if (!(leaf?.view instanceof MarkdownView)) return false;
 				const el = leaf.view.containerEl.querySelector<HTMLElement>(".cm-editor");
-				const view = el ? EditorView.findFromDOM(el) : null;
+				const view = editorViewOf(el);
 				const protection = view?.state.field(transcriptProtectionState, false);
 				if (!view || !protection || protection.unlocked !== unlocked || !protection.ranges.length) return false;
 				if (!checking) {

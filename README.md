@@ -97,6 +97,16 @@ Insertion works in ordinary Markdown notes as well as literature notes. Watchwor
 
 Clicking a timestamp opens the associated workspace and plays at that time. Ctrl/Cmd-click opens the alternative destination, according to **Timestamp link click**. From the keyboard, use Obsidian's **Follow link under cursor** (usually Alt/Option+Enter). With [Steady Links](https://github.com/notuntoward/obsidian-steady-links), Enter can follow a timestamp in Live Preview.
 
+### Preview a timestamp or screenshot
+
+Hold Ctrl (Cmd on macOS) with the cursor on a timestamp link, or on a bare YouTube URL that includes a time, to see a preview without leaving the note. The preview shows the note's saved transcript around that moment, with the current passage highlighted, plus the screenshot saved for that timestamp when the note has one. Nothing is downloaded and no video plays while you peek.
+
+Hold Ctrl and press Enter (Cmd+Enter) to pin the preview open. While pinned, the arrow keys, Page Up/Down, Home/End and the Emacs scrolling keys scroll the transcript; Esc or Ctrl+G closes the preview and returns the cursor to the note. Enter opens the video at that timestamp exactly as clicking the link would, including the **Timestamp link click** setting, and Ctrl/Cmd+Enter behaves like Ctrl/Cmd-click. The network is used only when you open the video this way.
+
+Holding Ctrl on a Watchword screenshot embed shows the image itself. Pinned, Enter opens the video at the screenshot's time when the same list item or paragraph has a timestamp for that moment. Screenshots are recognized by Watchword's file name pattern (for example `My Note 2026-12-13 @2m05s.png`). A renamed screenshot is neither previewed nor paired with a timestamp.
+
+Previews work in Source and Live Preview. Reading view is not supported.
+
 ## Commands
 
 These shortcuts are suggestions, not defaults. Assign commands in **Settings → Hotkeys** and check for conflicts; adapt Ctrl to Cmd on macOS where appropriate. A dash means no suggestion. Legacy aliases appear only when already bound.
