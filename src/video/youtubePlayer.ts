@@ -11,6 +11,11 @@ export interface PlayerInfo {
 	playbackRate: number;
 }
 
+interface FramePreparation {
+	run(iframe: HTMLIFrameElement): Promise<void>;
+	onError(error: unknown): void;
+}
+
 /** Merge a YouTube `infoDelivery`/`initialDelivery` payload into the known player info. */
 export function applyPlayerMessage(info: PlayerInfo, data: unknown): boolean {
 	let message: unknown = data;
@@ -69,6 +74,9 @@ export class YouTubeEmbed {
 	private autoplay: boolean;
 	private ready = false;
 	private listenAttempts = 0;
+	private readonly framePreparation?: FramePreparation;
+	private frameRevision = 0;
+	private destroyed = false;
 	private readonly widgetId = `perplexity-saver-${nextWidgetId++}`;
 	private readonly onMessage = (evt: MessageEvent): void => {
 		// In a pop-out the event's source may not be identical to contentWindow, so the widget id also identifies the player.
@@ -110,6 +118,8 @@ export class YouTubeEmbed {
 		this.onUpdate(this.info);
 	};
 	private readonly onLoad = (): void => {
+		if (this.destroyed) return;
+		this.prepareFrame();
 		this.bindWindow();
 		this.ready = false;
 		this.cancelCaptionRetry?.();
@@ -143,26 +153,40 @@ export class YouTubeEmbed {
 		readonly videoId: string,
 		startSeconds: number,
 		private readonly onUpdate: (info: PlayerInfo) => void,
-		options: { autoplay?: boolean; playbackRate?: number; captions?: boolean } = {}
+		options: { autoplay?: boolean; playbackRate?: number; captions?: boolean; framePreparation?: FramePreparation } = {}
 	) {
 		this.info.currentTime = startSeconds;
 		this.autoplay = options.autoplay ?? false;
 		this.desiredRate = options.playbackRate ?? 1;
 		this.captions = options.captions ?? false;
+		this.framePreparation = options.framePreparation;
 		this.iframe = parent.createEl("iframe", {
-			cls: "perplexity-saver-video-iframe",
+			cls: `perplexity-saver-video-iframe${this.framePreparation ? " is-preparing" : ""}`,
 			attr: {
 				src: embedUrl(videoId, startSeconds),
 				frameborder: "0",
 				allow: "autoplay; encrypted-media; picture-in-picture",
 				referrerpolicy: "strict-origin-when-cross-origin",
 				title: "YouTube video player",
+				name: this.widgetId,
 				// Keyboard focus stays in Obsidian: keys typed inside the YouTube page never reach Obsidian's hotkeys.
 				tabindex: "-1",
 			},
 		});
 		this.iframe.addEventListener("load", this.onLoad);
 		this.bindWindow();
+	}
+
+	private prepareFrame(): void {
+		const preparation = this.framePreparation;
+		if (!preparation) return;
+		const revision = ++this.frameRevision;
+		this.iframe.addClass("is-preparing");
+		void Promise.resolve().then(() => preparation.run(this.iframe)).then(() => {
+			if (!this.destroyed && revision === this.frameRevision) this.iframe.removeClass("is-preparing");
+		}, (error: unknown) => {
+			if (!this.destroyed && revision === this.frameRevision) preparation.onError(error);
+		});
 	}
 
 	/** Listen for player messages on the window that currently owns the iframe (main window or pop-out). */
@@ -269,6 +293,8 @@ export class YouTubeEmbed {
 	}
 
 	destroy(): void {
+		this.destroyed = true;
+		this.frameRevision++;
 		this.cancelListen?.();
 		this.cancelCaptionRetry?.();
 		this.clearCaptionStartup();

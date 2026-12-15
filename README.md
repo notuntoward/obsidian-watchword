@@ -91,6 +91,8 @@ Use the player or transcript buttons, or the commands below, to copy or insert a
 
 Click the camera and drag an area, or Shift-click for the whole picture. Screenshots are saved as PNG attachments and can be inserted into the note or copied with a timestamp. Right-click the camera for explicit capture and destination choices. The captured frame's time is used for screenshots, even when a transcript row is selected.
 
+YouTube's player overlays (including paused-play buttons, titles, menus and recommendations) are hidden before the video is revealed and stay hidden during timestamp seeks, playback and screenshots. The player retains enabled captions, the initial poster and playback errors; screenshots retain enabled captions and the current zoom/crop. If the embedded frame cannot be prepared safely, Watchword reports the failure instead of revealing unsuppressed controls.
+
 > **Screenshot placeholder:** A note showing an inserted timestamp and video screenshot.
 
 Insertion works in ordinary Markdown notes as well as literature notes. Watchword preserves list structure and selected text, and moves an insertion outside unsafe blocks or the protected transcript. A marker shows the next insertion target while the note is unfocused; the inserted line briefly flashes. If the note cannot be edited or the editing target is ambiguous, Watchword copies the timestamp or saved screenshot link instead and explains why. Conflicting transcript selections are reported rather than guessed. Playback pauses for timestamp and screenshot actions by default; this can be disabled.

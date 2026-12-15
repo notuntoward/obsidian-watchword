@@ -1,6 +1,6 @@
 import { ItemView, Menu, Notice, Platform, TFile, setIcon } from "obsidian";
 import type { App, ViewStateResult, WorkspaceLeaf } from "obsidian";
-import { captureElementImage } from "commons/os";
+import { captureElementImage, setFrameStyles } from "commons/os";
 import { findLeafForFile, getActiveLeafInFocusedWindow, getWindowForLeaf, loadLeafIfDeferred } from "commons/workspace";
 import { requestFrameIn, setTimeoutIn, writeClipboardIn } from "commons/windows";
 import { getCommandHotkeyLabel, renderKeyHints } from "commons/modal";
@@ -35,6 +35,7 @@ import {
 	type ZoomState,
 } from "./youtubeLinks";
 import { PLAYER_STATE, YouTubeEmbed, type PlayerInfo } from "./youtubePlayer";
+import { YOUTUBE_CAPTURE_CSS, YOUTUBE_PLAYER_CSS } from "./youtubeCapture";
 import { openGoToTime } from "./goToTime";
 
 export const VIDEO_VIEW_TYPE = "perplexity-saver-video";
@@ -656,6 +657,13 @@ export class VideoView extends ItemView {
 				autoplay,
 				playbackRate: this.rate,
 				captions: this.host.getShowYoutubeCaptions(),
+				framePreparation: {
+					run: (iframe) => setFrameStyles(iframe, "watchword-player-overlays", YOUTUBE_PLAYER_CSS),
+					onError: (error) => {
+						console.error("Watchword: could not suppress YouTube overlays", error);
+						new Notice("Could not hide YouTube player overlays. Reopen the video to retry.");
+					},
+				},
 			});
 			// If the YouTube page takes focus anyway (e.g. a click that reaches it), hand focus back to the viewer so hotkeys keep working.
 			this.player.iframe.addEventListener("focus", () => this.focusKeys());
@@ -994,7 +1002,9 @@ export class VideoView extends ItemView {
 			if (this.player !== player || this.videoId !== videoId) throw new Error("The video changed before capture.");
 			const seconds = player.info.currentTime;
 			if (!Number.isFinite(seconds) || seconds < 0) throw new Error("The captured frame time is not available.");
-			const png = await captureElementImage(this.stageEl, region);
+			const png = await captureElementImage(this.stageEl, region, {
+				iframe: player.iframe, css: YOUTUBE_CAPTURE_CSS, videoSelector: ".html5-video-container video",
+			});
 			if (!png) {
 				new Notice("Could not capture the video picture.");
 				return;

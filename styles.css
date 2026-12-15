@@ -408,6 +408,10 @@
 	display: block;
 }
 
+.perplexity-saver-video-iframe.is-preparing {
+	visibility: hidden !important;
+}
+
 /* Sits over the iframe so clicks, wheel zoom, and drag-to-pan reach the plugin. */
 .perplexity-saver-video-overlay {
 	position: absolute;

@@ -21,8 +21,12 @@ function fakeWindow() {
 	};
 }
 
-function setup(options: { autoplay?: boolean; captions?: boolean } = {}) {
+function setup(options: { autoplay?: boolean; captions?: boolean; framePreparation?: {
+	run(iframe: HTMLIFrameElement): Promise<void>;
+	onError(error: unknown): void;
+} } = {}) {
 	const win = fakeWindow();
+	const classes = new Set<string>();
 	const contentWindow = { postMessage: vi.fn() };
 	const iframeListeners = new Map<string, Listener>();
 	const iframe = {
@@ -31,8 +35,13 @@ function setup(options: { autoplay?: boolean; captions?: boolean } = {}) {
 		addEventListener: (type: string, fn: Listener) => iframeListeners.set(type, fn),
 		removeEventListener: (type: string) => iframeListeners.delete(type),
 		remove: vi.fn(),
+		addClass: (cls: string) => classes.add(cls),
+		removeClass: (cls: string) => classes.delete(cls),
 	};
-	const parent = { createEl: vi.fn(() => iframe) };
+	const parent = { createEl: vi.fn((_tag: string, attrs: { cls: string }) => {
+		for (const cls of attrs.cls.split(/\s+/)) classes.add(cls);
+		return iframe;
+	}) };
 	const onUpdate = vi.fn();
 	const player = new YouTubeEmbed(parent as unknown as HTMLElement, "VID", 30, onUpdate, options);
 	const posted = (): Record<string, unknown>[] =>
@@ -45,7 +54,7 @@ function setup(options: { autoplay?: boolean; captions?: boolean } = {}) {
 			origin: "https://www.youtube.com",
 			data: JSON.stringify({ event: "infoDelivery", info, ...extra }),
 		});
-	return { win, player, posted, commands, load, reply, onUpdate, contentWindow, iframe };
+	return { win, player, posted, commands, load, reply, onUpdate, contentWindow, iframe, classes };
 }
 
 describe("YouTubeEmbed", () => {
@@ -54,6 +63,57 @@ describe("YouTubeEmbed", () => {
 	});
 	afterEach(() => {
 		vi.useRealTimers();
+	});
+
+	it("prepares the frame before revealing it and keeps timestamp seeks behind the installed styles", async () => {
+		let finish!: () => void;
+		const run = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+		const t = setup({ framePreparation: { run, onError: vi.fn() } });
+		t.load();
+		await Promise.resolve();
+		expect(run).toHaveBeenCalledOnce();
+		expect(t.classes.has("is-preparing")).toBe(true);
+		t.reply({ currentTime: 30, playerState: PLAYER_STATE.paused });
+		t.player.seekTo(65);
+		expect(t.classes.has("is-preparing")).toBe(true);
+		finish();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(t.classes.has("is-preparing")).toBe(false);
+		t.player.seekTo(90);
+		expect(run).toHaveBeenCalledOnce();
+		expect(t.commands().filter((command) => command === "seekTo")).toHaveLength(2);
+	});
+
+	it("does not reveal a reloaded or destroyed frame when stale preparation finishes", async () => {
+		const finish: Array<() => void> = [];
+		const run = vi.fn(() => new Promise<void>((resolve) => finish.push(resolve)));
+		const t = setup({ framePreparation: { run, onError: vi.fn() } });
+		t.load();
+		await vi.advanceTimersByTimeAsync(0);
+		t.load();
+		await vi.advanceTimersByTimeAsync(0);
+		finish[0]();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(t.classes.has("is-preparing")).toBe(true);
+		finish[1]();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(t.classes.has("is-preparing")).toBe(false);
+		t.load();
+		await vi.advanceTimersByTimeAsync(0);
+		t.player.destroy();
+		finish[2]();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(t.classes.has("is-preparing")).toBe(true);
+	});
+
+	it("reports failed preparation without revealing unsuppressed overlays", async () => {
+		const error = new Error("Frame unavailable");
+		const onError = vi.fn();
+		const t = setup({ framePreparation: { run: vi.fn().mockRejectedValue(error), onError } });
+		t.load();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(t.classes.has("is-preparing")).toBe(true);
+		expect(onError).toHaveBeenCalledWith(error);
 	});
 
 	it.each([false, true])("applies captions=%s at readiness without changing playback intent", (captions) => {

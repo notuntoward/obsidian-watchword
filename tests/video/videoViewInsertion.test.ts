@@ -7,6 +7,7 @@ import { createdNotices, installEditorDomHelpers } from "../__mocks__/obsidian";
 import { VideoView, type VideoViewHost } from "../../src/video/videoView";
 import { createNoteInsertionAnchor, noteInsertionAnchors, type NoteInsertionTarget, type TimestampListStyle } from "../../src/video/noteInsertion";
 import * as noteInsertion from "../../src/video/noteInsertion";
+import { YOUTUBE_CAPTURE_CSS } from "../../src/video/youtubeCapture";
 
 const captureImage = vi.hoisted(() => vi.fn());
 const writeClipboard = vi.hoisted(() => vi.fn());
@@ -76,7 +77,7 @@ function videoView(listStyle: TimestampListStyle = "match", pausePlaybackOnMedia
 		focusNote,
 	};
 	const view = new VideoView({ app } as unknown as WorkspaceLeaf, host);
-	const player = { info: { currentTime: 65.9 }, pause: vi.fn() };
+	const player = { info: { currentTime: 65.9 }, pause: vi.fn(), iframe: document.createElement("iframe") };
 	view.contentEl = document.createElement("div");
 	Object.assign(view, {
 		videoId: "VID",
@@ -338,7 +339,9 @@ describe("video capture insertion", () => {
 		expect(target.anchor.view.state.doc.toString()).toBe(
 			"  - existing text\n  - [1:05](https://www.youtube.com/watch?v=VID&t=65):\n    ![[capture.png]]"
 		);
-		expect(captureImage).toHaveBeenCalledWith(view["stageEl"], region);
+		expect(captureImage).toHaveBeenCalledWith(view["stageEl"], region, {
+			iframe: view["player"]?.iframe, css: YOUTUBE_CAPTURE_CSS, videoSelector: ".html5-video-container video",
+		});
 	});
 
 	it.each([undefined, { x: 10, y: 20, width: 100, height: 50 }])("uses safe local placement and the captured frame time, not a selected transcript time (%j)", async (region) => {
