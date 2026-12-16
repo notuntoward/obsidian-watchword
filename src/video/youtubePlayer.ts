@@ -98,7 +98,8 @@ export class YouTubeEmbed {
 		const startedPlaying = reportedState === PLAYER_STATE.playing && this.reportedPlayerState !== PLAYER_STATE.playing;
 		if (typeof reportedState === "number" && Number.isFinite(reportedState)) this.reportedPlayerState = reportedState;
 		const changed = applyPlayerMessage(this.info, evt.data);
-		if (!changed && !startedPlaying) return;
+		const readyMessage = message?.event === "onReady" || message?.event === "initialDelivery";
+		if (!changed && !startedPlaying && !(readyMessage && !this.ready)) return;
 		const wasReady = this.ready;
 		if (!this.ready) {
 			this.ready = true;

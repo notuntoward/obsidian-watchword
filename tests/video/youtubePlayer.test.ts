@@ -292,6 +292,18 @@ describe("YouTubeEmbed", () => {
 		expect(t.commands()).not.toContain("playVideo");
 	});
 
+	it.each(["onReady", "initialDelivery"])("honors a queued timestamp and play request when %s arrives without changed playback info", (event) => {
+		const t = setup();
+		t.load();
+		t.player.seekTo(53);
+		t.player.play();
+		const before = t.posted().length;
+		t.win.dispatch("message", { source: t.contentWindow, data: JSON.stringify({ event, info: {} }) });
+		expect(t.player.isReady()).toBe(true);
+		expect(t.posted().slice(before)).toContainEqual(expect.objectContaining({ func: "seekTo", args: [53, true] }));
+		expect(t.commands().at(-1)).toBe("playVideo");
+	});
+
 	it("keeps a seek paused before readiness and after a delayed playing reply", () => {
 		const t = setup();
 		t.player.seekTo(65);
